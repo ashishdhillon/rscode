@@ -166,25 +166,6 @@ impl Native {
     }
 }
 
-/// WebKit bug 165004: on macOS, `compositionend` fires before the `keydown` that confirms an IME candidate, so that
-/// `keydown` arrives with `isComposing === false` and `keyCode === 229` (`VK_PROCESSKEY`). Extension composers that
-/// check only `event.isComposing` (sufficient in Chromium/Electron) then treat the confirming Enter as a submit.
-/// Injected into every frame at document start so extension iframes get Chromium-compatible `isComposing` semantics.
-const IME_COMPOSITION_SCRIPT: &str = r#"(() => {
-  const desc = Object.getOwnPropertyDescriptor(KeyboardEvent.prototype, 'isComposing');
-  if (!desc || !desc.get || !desc.configurable) {
-    return;
-  }
-  const getIsComposing = desc.get;
-  Object.defineProperty(KeyboardEvent.prototype, 'isComposing', {
-    configurable: true,
-    enumerable: desc.enumerable,
-    get() {
-      return getIsComposing.call(this) || (this.type === 'keydown' && this.keyCode === 229);
-    },
-  });
-})();"#;
-
 /// A WKWebView loading `url`, with the scheme and message handlers that answer it.
 fn web_view(resources: Rc<Resources>, url: String) -> View {
     let mtm = MainThreadMarker::new().expect("webviews live on the main thread");
@@ -211,8 +192,6 @@ fn web_view(resources: Rc<Resources>, url: String) -> View {
         content.addScriptMessageHandler_name(ProtocolObject::from_ref(&*bridge), &NSString::from_str(MESSAGE_HANDLER));
         let script = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &NSString::from_str(BRIDGE_SCRIPT), WKUserScriptInjectionTime::AtDocumentStart, true);
         content.addUserScript(&script);
-        let ime_fix = WKUserScript::initWithSource_injectionTime_forMainFrameOnly(WKUserScript::alloc(mtm), &NSString::from_str(IME_COMPOSITION_SCRIPT), WKUserScriptInjectionTime::AtDocumentStart, false);
-        content.addUserScript(&ime_fix);
     }
     // SAFETY: main thread; the view copies `configuration`.
     let view = unsafe { WKWebView::initWithFrame_configuration(WKWebView::alloc(mtm), NSRect::ZERO, &configuration) };
